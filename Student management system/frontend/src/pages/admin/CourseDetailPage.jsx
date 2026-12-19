@@ -1,0 +1,22 @@
+import { useEffect,useState } from 'react'
+import { Link,useNavigate,useParams } from 'react-router-dom'
+import { deleteCourse,enrollStudent,getCourse,getCourseStudents,getStudents,unenrollStudent } from '../../api/resources.js'
+import PageHeader from '../../components/ui/PageHeader.jsx'
+import ConfirmDialog from '../../components/ui/ConfirmDialog.jsx'
+import { Spinner,ErrorMessage,EmptyState } from '../../components/ui/States.jsx'
+import { useToast } from '../../context/ToastContext.jsx'
+import { getErrorMessage } from '../../utils/helpers.js'
+export default function CourseDetailPage(){
+ const {id}=useParams();const [course,setCourse]=useState(null);const [enrolled,setEnrolled]=useState([]);const [students,setStudents]=useState([]);const [studentId,setStudentId]=useState('');const [loading,setLoading]=useState(true);const [error,setError]=useState('');const [confirm,setConfirm]=useState(null);const navigate=useNavigate();const {notify}=useToast()
+ async function load(){setLoading(true);setError('');try{const [c,e]=await Promise.all([getCourse(id),getCourseStudents(id)]);setCourse(c.data);setEnrolled(e.data);const all=await getStudents({status:'active',per_page:50});setStudents(all.data.filter((s)=>!e.data.some((x)=>x.student.id===s.id)))}catch(err){setError(getErrorMessage(err))}finally{setLoading(false)}}
+ useEffect(()=>{load()},[id])
+ async function handleEnroll(){if(!studentId)return;try{await enrollStudent(Number(studentId),Number(id));notify('Student enrolled');setStudentId('');load()}catch(err){notify(getErrorMessage(err),'error')}}
+ async function handleUnenroll(){try{await unenrollStudent(confirm.enrollment_id);setConfirm(null);notify('Student unenrolled');load()}catch(err){setConfirm(null);notify(getErrorMessage(err),'error')}}
+ async function handleDelete(){try{await deleteCourse(id);notify('Course deleted');navigate('/courses')}catch(err){setConfirm(null);notify(getErrorMessage(err),'error')}}
+ if(loading)return<Spinner/>;if(error)return<ErrorMessage message={error} onRetry={load}/>;if(!course)return<EmptyState title="Course not found"/>
+ return <><PageHeader title={`${course.code} — ${course.title}`} action={<><Link className="btn btn--secondary" to={`/courses/${id}/edit`}>Edit</Link><button type="button" className="btn btn--danger" onClick={()=>setConfirm({kind:'delete'})}>Delete</button></>}/>
+ <section className="detail-grid"><article className="panel"><h2>Course information</h2><dl className="details"><dt>Credits</dt><dd>{course.credits}</dd><dt>Department</dt><dd>{course.department.name}</dd><dt>Semester</dt><dd>{course.semester}</dd><dt>Enrollment count</dt><dd>{course.enrollment_count}</dd></dl>{course.description&&<p>{course.description}</p>}</article><article className="panel"><h2>Enroll student</h2><div className="field"><label htmlFor="student-picker">Active student</label><select id="student-picker" value={studentId} onChange={(e)=>setStudentId(e.target.value)}><option value="">Select student</option>{students.map((s)=><option key={s.id} value={s.id}>{s.roll_number} — {s.first_name} {s.last_name}</option>)}</select></div><button type="button" className="btn btn--primary" disabled={!studentId} onClick={handleEnroll}>Enroll</button></article></section>
+ <section className="panel"><h2>Enrolled students</h2>{enrolled.length?<div className="table-wrap"><table><caption className="sr-only">Enrolled students</caption><thead><tr><th scope="col">Roll number</th><th scope="col">Name</th><th scope="col">Action</th></tr></thead><tbody>{enrolled.map((item)=><tr key={item.enrollment_id}><td>{item.student.roll_number}</td><td><Link to={`/students/${item.student.id}`}>{item.student.first_name} {item.student.last_name}</Link></td><td><button type="button" className="btn btn--danger" onClick={()=>setConfirm({kind:'unenroll',enrollment_id:item.enrollment_id,name:`${item.student.first_name} ${item.student.last_name}`})}>Unenroll</button></td></tr>)}</tbody></table></div>:<p>No students enrolled</p>}</section>
+ <ConfirmDialog open={Boolean(confirm)} title={confirm?.kind==='delete'?'Delete course?':`Unenroll ${confirm?.name}?`} message={confirm?.kind==='delete'?'The course can only be deleted if it has no enrollments.':'Unenrolling will delete this student’s attendance and marks for this course.'} confirmLabel={confirm?.kind==='delete'?'Delete':'Unenroll'} danger onCancel={()=>setConfirm(null)} onConfirm={confirm?.kind==='delete'?handleDelete:handleUnenroll}/>
+ </>
+}
